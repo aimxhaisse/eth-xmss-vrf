@@ -24,8 +24,6 @@ Prebuilt packages and native archives are published for Linux (`x86_64`, `aarch6
 
 ### Rust
 
-Requires Rust 1.88+ ([crates.io](https://crates.io/crates/eth-xmss-vrf)):
-
 ```sh
 cargo add eth-xmss-vrf
 ```
@@ -38,11 +36,7 @@ eth-xmss-vrf = "0.1.0"
 ```
 <!-- x-release-please-end -->
 
-Optional features: `--no-default-features` for `no_std` verification, `--no-default-features --features std` for library-only `std` without the CLI, and `--features gpu` for WebGPU (`wgpu`) XMSS keygen.
-
 ### Python
-
-Requires Python 3.11+ with prebuilt `abi3` wheels ([PyPI](https://pypi.org/project/eth-xmss-vrf/) · [docs](bindings/python/README.md)):
 
 ```sh
 pip install eth-xmss-vrf
@@ -51,15 +45,11 @@ pip install eth-xmss-vrf
 
 ### Node.js
 
-Requires Node.js 18.17+ with prebuilt native addons ([npm](https://www.npmjs.com/package/@kevaundray/eth-xmss-vrf) · [docs](bindings/node/README.md)):
-
 ```sh
 npm install @kevaundray/eth-xmss-vrf
 ```
 
 ### Go
-
-Requires Go 1.24+ with cgo enabled; on Linux, pass `CGO_LDFLAGS=-Wl,--no-relax` when building or testing ([docs](bindings/go/README.md)):
 
 <!-- x-release-please-start-version -->
 ```sh
@@ -68,8 +58,6 @@ go get ethereum.github.io/eth-xmss-vrf/go@v0.1.0
 <!-- x-release-please-end -->
 
 ### Java
-
-Requires Java 25 (FFM API); run with `--enable-native-access=ALL-UNNAMED` (or `--enable-native-access=org.ethereum.ethxmssvrf` for JPMS). See [docs](bindings/java/README.md) for Maven and direct fat JAR downloads:
 
 <!-- x-release-please-start-version -->
 ```kotlin
@@ -84,8 +72,6 @@ dependencies {
 
 ### Nim
 
-Requires Nim 2.4.4+; automatically downloads and caches the prebuilt native archive on first build ([docs](bindings/nim/README.md)):
-
 <!-- x-release-please-start-version -->
 ```nim
 requires "https://github.com/ethereum/eth-xmss-vrf?subdir=bindings/nim#v0.1.0"
@@ -94,8 +80,6 @@ requires "https://github.com/ethereum/eth-xmss-vrf?subdir=bindings/nim#v0.1.0"
 
 ### Zig
 
-Requires Zig 0.16.0+ ([docs](bindings/zig/README.md)):
-
 <!-- x-release-please-start-version -->
 ```sh
 zig fetch --save=eth_xmss_vrf "https://github.com/ethereum/eth-xmss-vrf/releases/download/v0.1.0/eth-xmss-vrf-zig-0.1.0.tar.gz"
@@ -103,8 +87,6 @@ zig fetch --save=eth_xmss_vrf "https://github.com/ethereum/eth-xmss-vrf/releases
 <!-- x-release-please-end -->
 
 ## Building from source
-
-Core cryptography only needs Rust. Building [`bindings/`](bindings/README.md) on Linux (`x86_64`/`aarch64`) also requires `clang` and `rustup component add llvm-tools`.
 
 ```sh
 cargo test --release
