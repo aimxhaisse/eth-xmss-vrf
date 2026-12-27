@@ -87,6 +87,12 @@ vrf.close()
 echo "Nim consumer smoke test passed"
 EOF
 
+# Fetch Nimble's official package list with curl so Windows runners do not fall back to
+# nim-lang.org/nimble/packages.json (which returns 404) when Nimble's HTTP client fails.
+mkdir -p "$project/nimbledir"
+curl -fsSL --retry 3 -o "$project/nimbledir/packages_official.json" \
+    https://raw.githubusercontent.com/nim-lang/packages/master/packages.json
+
 nimble --nimbleDir:"$nimble_dir" -y build -d:release --mm:orc --threads:on -d:ethXmssVrfNativeUrl="$native_url"
 ls -l "$project"/nimbledir/pkgs2/eth_xmss_vrf-*/native/*/libeth_xmss_vrf_native.a
 if [ -f consumer.exe ]; then ./consumer.exe; else ./consumer; fi
