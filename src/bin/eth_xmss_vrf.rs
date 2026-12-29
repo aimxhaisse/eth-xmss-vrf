@@ -17,14 +17,15 @@ use zeroize::{Zeroize, Zeroizing};
 
 const USAGE: &str = "\
 Usage:
-  eth-xmss-vrf xmss keygen --out <DIR> [--b <0..=32>] [--seed-file <PATH>] [--threads <N>] [--gpu] [--force]
-  eth-xmss-vrf vrf  keygen --out <DIR> [--first <u32> --last <u32>] [--seed-file <PATH>] [--threads <N>] [--gpu] [--force]
+  eth-xmss-vrf xmss keygen --out <DIR> [--b <0..=32>] [--seed-file <PATH>] [--threads <N>] [--progress] [--gpu] [--force]
+  eth-xmss-vrf vrf  keygen --out <DIR> [--first <u32> --last <u32>] [--seed-file <PATH>] [--threads <N>] [--progress] [--gpu] [--force]
 
 XMSS options:
   --out <DIR>         Output directory for seed.bin, public_key.bin, and cache.bin
   --b <0..=32>        Tree pruning height (2^b leaves; default: 32)
   --seed-file <PATH>  Read a 32-byte raw seed from PATH instead of generating one
   --threads <N>       CPU worker thread count (>= 1; default: available parallelism; not with --gpu)
+  --progress          Print throttled keygen progress updates
   --gpu               Use wgpu GPU acceleration (requires building with --features cli,gpu)
   --force             Overwrite existing files in --out sequentially (use a fresh --out directory for atomic cutover)
 
@@ -34,6 +35,7 @@ VRF options:
   --last <u32>        Last slot covered (inclusive; must be paired with --first)
   --seed-file <PATH>  Read a 32-byte raw seed from PATH instead of generating one
   --threads <N>       CPU worker thread count (>= 1; default: available parallelism; not with --gpu)
+  --progress          Print throttled keygen progress updates
   --gpu               Use wgpu GPU acceleration (requires building with --features cli,gpu)
   --force             Overwrite existing files in --out sequentially (use a fresh --out directory for atomic cutover)
 
@@ -43,6 +45,7 @@ struct CommonKeygenArgs {
     out_dir: PathBuf,
     seed_file: Option<PathBuf>,
     threads: Option<NonZeroUsize>,
+    progress: bool,
     gpu: bool,
     force: bool,
 }
@@ -52,6 +55,7 @@ struct CommonArgBuilder {
     out_dir: Option<PathBuf>,
     seed_file: Option<PathBuf>,
     threads: Option<NonZeroUsize>,
+    progress: bool,
     gpu: bool,
     force: bool,
 }
@@ -76,6 +80,7 @@ impl CommonArgBuilder {
                 let val = args.next().ok_or("--threads requires a positive integer")?;
                 self.threads = Some(parse_threads(&val)?);
             }
+            "--progress" => self.progress = true,
             "--gpu" => self.gpu = true,
             "--force" => self.force = true,
             "-h" | "--help" => {
@@ -96,6 +101,7 @@ impl CommonArgBuilder {
             out_dir,
             seed_file: self.seed_file,
             threads: self.threads,
+            progress: self.progress,
             gpu: self.gpu,
             force: self.force,
         })
@@ -129,6 +135,25 @@ fn cpu_threads(requested: Option<NonZeroUsize>) -> (NonZeroUsize, String) {
         format!("up to {threads} threads")
     };
     (threads, label)
+}
+
+fn keygen_options(threads: Option<NonZeroUsize>, progress: bool) -> KeygenOptions<'static> {
+    let mut options = KeygenOptions::new();
+    if let Some(threads) = threads {
+        options = options.with_threads(threads);
+    }
+    if progress {
+        options = options.with_progress(|done, total| {
+            let percent = if total == 0 {
+                100.0
+            } else {
+                done as f64 * 100.0 / total as f64
+            };
+            eprint!("\rProgress: {done}/{total} work units ({percent:.2}%)");
+            let _ = std::io::stderr().flush();
+        });
+    }
+    options
 }
 
 fn parse_xmss_keygen_args(mut args: impl Iterator<Item = String>) -> Result<XmssKeygenArgs, String> {
@@ -455,7 +480,11 @@ fn run_keygen_pipeline(
     };
 
     let start = Instant::now();
-    let generated = generate(&seed)?;
+    let generated = generate(&seed);
+    if common.progress {
+        eprintln!();
+    }
+    let generated = generated?;
     let elapsed = start.elapsed();
     drop(seed);
 
@@ -492,7 +521,9 @@ fn run_xmss_keygen(args: XmssKeygenArgs) -> Result<(), String> {
                     gpu.adapter_name(),
                     gpu.backend_name()
                 );
-                xmss::SecretKey::from_seed_gpu(&gpu, seed, args.b).map_err(|e| e.to_string())?
+                let options = keygen_options(None, args.common.progress);
+                xmss::SecretKey::from_seed_gpu_with_options(&gpu, seed, args.b, options)
+                    .map_err(|e| e.to_string())?
             }
             #[cfg(not(feature = "gpu"))]
             unreachable!("checked before pipeline start")
@@ -505,7 +536,7 @@ fn run_xmss_keygen(args: XmssKeygenArgs) -> Result<(), String> {
             xmss::SecretKey::from_seed_with_options(
                 seed,
                 args.b,
-                KeygenOptions::new().with_threads(threads),
+                keygen_options(Some(threads), args.common.progress),
             )
             .map_err(|e| e.to_string())?
         };
@@ -532,8 +563,14 @@ fn run_vrf_keygen(args: VrfKeygenArgs) -> Result<(), String> {
                     gpu.adapter_name(),
                     gpu.backend_name()
                 );
-                vrf::SecretKey::from_seed_gpu(&gpu, seed, args.first..=args.last)
-                    .map_err(|e| e.to_string())?
+                let options = keygen_options(None, args.common.progress);
+                vrf::SecretKey::from_seed_gpu_with_options(
+                    &gpu,
+                    seed,
+                    args.first..=args.last,
+                    options,
+                )
+                .map_err(|e| e.to_string())?
             }
             #[cfg(not(feature = "gpu"))]
             unreachable!("checked before pipeline start")
@@ -546,7 +583,7 @@ fn run_vrf_keygen(args: VrfKeygenArgs) -> Result<(), String> {
             vrf::SecretKey::from_seed_with_options(
                 seed,
                 args.first..=args.last,
-                KeygenOptions::new().with_threads(threads),
+                keygen_options(Some(threads), args.common.progress),
             )
             .map_err(|e| e.to_string())?
         };
@@ -718,6 +755,7 @@ mod tests {
                 out_dir: out_dir.clone(),
                 seed_file: Some(seed_file),
                 threads: NonZeroUsize::new(1),
+                progress: false,
                 gpu: false,
                 force: false,
             },
@@ -740,15 +778,19 @@ mod tests {
             xs.iter().copied().map(str::to_owned)
         }
 
-        let xmss = parse_xmss_keygen_args(mk(&["--out", "/tmp/x", "--b", "11", "--threads", "2"]))
-            .unwrap();
+        let xmss = parse_xmss_keygen_args(mk(&[
+            "--out", "/tmp/x", "--b", "11", "--threads", "2", "--progress",
+        ]))
+        .unwrap();
         assert_eq!(xmss.common.threads, NonZeroUsize::new(2));
+        assert!(xmss.common.progress);
 
         let vrf = parse_vrf_keygen_args(mk(&[
-            "--out", "/tmp/v", "--first", "0", "--last", "10", "--threads", "2",
+            "--out", "/tmp/v", "--first", "0", "--last", "10", "--threads", "2", "--progress",
         ]))
         .unwrap();
         assert_eq!(vrf.common.threads, NonZeroUsize::new(2));
+        assert!(vrf.common.progress);
 
         for zero in [
             parse_xmss_keygen_args(mk(&["--out", "/tmp/x", "--threads", "0"])).err(),
