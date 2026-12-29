@@ -1,9 +1,11 @@
 from concurrent.futures import ThreadPoolExecutor
+import gc
 import signal
 import subprocess
 import sys
 import threading
 import time
+import warnings
 
 import pytest
 
@@ -390,6 +392,52 @@ def test_from_seed_progress_and_cancel_validation(
     # Invalid on_progress and cancel argument types / failing hooks.
     with pytest.raises(TypeError, match="on_progress must be callable"):
         _from_seed(scheme, small, on_progress=123)
+
+    # Async coroutine functions, async callables, partials, async generators, and
+    # awaitable-returning callbacks are rejected with TypeError without leaking RuntimeWarnings.
+    import functools
+
+    async def _async_progress(done: int, total: int) -> None:
+        return None
+
+    async def _async_gen(done: int, total: int):
+        yield done
+
+    class _AsyncCallable:
+        def __init__(self) -> None:
+            self.called = False
+
+        async def __call__(self, done: int, total: int) -> None:
+            self.called = True
+
+    class _CustomAwaitable:
+        def __await__(self):
+            yield
+
+    for bad_async in (_async_progress, _async_gen, functools.partial(_async_progress)):
+        with pytest.raises(TypeError, match="not an async function"):
+            _from_seed(scheme, small, on_progress=bad_async)
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        for bad_ret in (
+            _AsyncCallable(),
+            lambda done, total: _async_progress(done, total),
+            lambda done, total: _async_gen(done, total),
+        ):
+            with pytest.raises(TypeError, match="must not return an awaitable"):
+                _from_seed(scheme, small, on_progress=bad_ret)
+        gc.collect()
+    assert not [w for w in caught if issubclass(w.category, RuntimeWarning)], (
+        f"unexpected RuntimeWarning: {[str(w.message) for w in caught]}"
+    )
+
+    with pytest.raises(TypeError, match="must not return an awaitable"):
+        _from_seed(scheme, small, on_progress=lambda done, total: _CustomAwaitable())
+
+    # Ordinary non-None return values (int/bool, e.g. tqdm.update()) remain allowed.
+    _from_seed(scheme, small, on_progress=lambda done, total: True)
+    _from_seed(scheme, small, on_progress=lambda done, total: 1)
     for bad_cancel in (123, object(), _NotCallableIsSet()):
         with pytest.raises(TypeError, match="cancel must expose a callable is_set"):
             _from_seed(scheme, small, cancel=bad_cancel)

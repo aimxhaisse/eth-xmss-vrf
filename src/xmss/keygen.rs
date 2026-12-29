@@ -22,7 +22,7 @@ use super::{
 use crate::keccak::{OUT_LEN, hash_many, shake256, shake256_many, wipe};
 #[cfg(feature = "gpu")]
 use crate::keygen::BatchProgress;
-use crate::keygen::par_fill_chunks;
+use crate::keygen::par_fill_vec;
 use crate::{Error, KeygenOptions};
 
 /// A stateful leanXMSS secret key holding the seed, `SK.prf`, public key, and cached upper tree
@@ -120,12 +120,11 @@ impl SecretKey {
     pub fn from_seed_with_options(
         seed: &Seed,
         log_lifetime: u32,
-        mut options: KeygenOptions<'_>,
+        options: KeygenOptions<'_>,
     ) -> Result<Self, Error> {
         let Some(leaves) = leaf_range(log_lifetime) else {
             return Err(Error::InvalidLogLifetime { log_lifetime });
         };
-        options.check_cancelled()?;
         let (public_param, sk_prf) = key_values(seed, &leaves);
         let tree = Tree::build(&public_param, seed, log_lifetime, options)?;
         Ok(Self::from_tree(seed, public_param, sk_prf, tree))
@@ -176,12 +175,11 @@ impl SecretKey {
         gpu: &crate::GpuKeygen,
         seed: &Seed,
         log_lifetime: u32,
-        mut options: KeygenOptions<'_>,
+        options: KeygenOptions<'_>,
     ) -> Result<Self, Error> {
         let Some(leaves) = leaf_range(log_lifetime) else {
             return Err(Error::InvalidLogLifetime { log_lifetime });
         };
-        options.check_cancelled()?;
         let (public_param, sk_prf) = key_values(seed, &leaves);
         let tree = Tree::build_gpu(gpu, &public_param, seed, log_lifetime, options)?;
         Ok(Self::from_tree(seed, public_param, sk_prf, tree))
@@ -271,14 +269,14 @@ impl Tree {
         pp: &PublicParam,
         seed: &Seed,
         log_lifetime: u32,
-        mut options: KeygenOptions<'_>,
+        options: KeygenOptions<'_>,
     ) -> Result<Self, Error> {
-        options.check_cancelled()?;
-        let mut cached = vec![[0u8; N]; cached_nodes(log_lifetime)];
-        let progress = par_fill_chunks(&mut cached, 1, options, |chunk_idx, dst| {
-            dst[0] = subtree(pp, seed, log_lifetime, (chunk_idx as u32) << CACHED_LEVEL)
-                [CACHED_LEVEL][0];
-        })?;
+        let (cached, mut progress) =
+            par_fill_vec(cached_nodes(log_lifetime), 1, [0u8; N], options, |chunk_idx, dst| {
+                dst[0] = subtree(pp, seed, log_lifetime, (chunk_idx as u32) << CACHED_LEVEL)
+                    [CACHED_LEVEL][0];
+            })?;
+        progress.check_cancelled()?;
         let tree = Self::from_cached_level(pp, seed, log_lifetime, cached);
         progress.finish()?;
         Ok(tree)
@@ -298,6 +296,7 @@ impl Tree {
         let count = cached_nodes(log_lifetime);
         let mut progress = BatchProgress::new(count as u64, options)?;
         let cached = gpu.compute_xmss_cached_level(pp, seed, count, &mut progress)?;
+        progress.check_cancelled()?;
         let tree = Self::from_cached_level(pp, seed, log_lifetime, cached);
         progress.into_final().finish()?;
         Ok(tree)
@@ -579,5 +578,28 @@ mod tests {
             key_values(&seed, &(0..=LeafIndex::MAX)).0,
         ];
         assert!(params[0] != params[1] && params[0] != params[2] && params[1] != params[2]);
+    }
+
+    #[test]
+    fn cancel_before_upper_tree_folding_aborts_xmss_keygen() {
+        let seed = [8; SEED_LEN];
+        let mut checks = 0usize;
+        let mut saw_final = false;
+        let opts = KeygenOptions::new()
+            .with_threads(core::num::NonZeroUsize::new(1).unwrap())
+            .with_cancel_check(|| {
+                checks += 1;
+                // Call 1 is preflight; call 2 is the pre-folding check after the single chunk.
+                checks >= 2
+            })
+            .with_progress(|done, total| {
+                if done == total {
+                    saw_final = true;
+                }
+            });
+        let err = SecretKey::from_seed_with_options(&seed, 4, opts).unwrap_err();
+        assert_eq!(err, Error::Cancelled);
+        assert_eq!(checks, 2);
+        assert!(!saw_final);
     }
 }
