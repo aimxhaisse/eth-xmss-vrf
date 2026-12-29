@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+import sysconfig
 import threading
 
 import pytest
@@ -45,11 +46,14 @@ def test_exports_version_and_constants():
 
 
 def _gpu_or_skip() -> exv_gpu.GpuKeygen:
+    # The first compute dispatch crashes with WARP on Windows ARM64. Reject software
+    # adapters before shader compilation while still testing hardware GPUs.
+    allow_software = sysconfig.get_platform() != "win-arm64"
     try:
-        return exv_gpu.GpuKeygen(allow_software=True)
+        return exv_gpu.GpuKeygen(allow_software=allow_software)
     except exv_gpu.EthXmssVrfGpuError as exc:
         assert len(str(exc)) > 0
-        pytest.skip(f"no GPU adapter available: {exc}")
+        pytest.skip(f"no usable GPU adapter: {exc}")
 
 
 def test_gpu_keygen_and_validation():
