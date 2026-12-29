@@ -1,5 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
-import sysconfig
+import sys
 import threading
 
 import pytest
@@ -46,9 +46,9 @@ def test_exports_version_and_constants():
 
 
 def _gpu_or_skip() -> exv_gpu.GpuKeygen:
-    # The first compute dispatch crashes with WARP on Windows ARM64. Reject software
+    # XMSS keygen crashes with WARP on the Windows CI runners. Reject software
     # adapters before shader compilation while still testing hardware GPUs.
-    allow_software = sysconfig.get_platform() != "win-arm64"
+    allow_software = sys.platform != "win32"
     try:
         return exv_gpu.GpuKeygen(allow_software=allow_software)
     except exv_gpu.EthXmssVrfGpuError as exc:
