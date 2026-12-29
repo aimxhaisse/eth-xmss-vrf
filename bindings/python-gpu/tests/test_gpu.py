@@ -58,7 +58,6 @@ def _gpu_or_skip() -> exv_gpu.GpuKeygen:
 
 def test_gpu_keygen_and_validation():
     gpu = _gpu_or_skip()
-    print(f"{gpu!r} is_software_adapter={gpu.is_software_adapter}", flush=True)
 
     assert isinstance(gpu.adapter_name, str) and len(gpu.adapter_name) > 0
     assert isinstance(gpu.backend_name, str) and len(gpu.backend_name) > 0
@@ -76,11 +75,9 @@ def test_gpu_keygen_and_validation():
 
     # XMSS keygen + argument validation
     for log_lifetime in (0, 4, 10):
-        print(f"Starting xmss_keygen(log_lifetime={log_lifetime})", flush=True)
         pk, cache = gpu.xmss_keygen(seed, log_lifetime)
         assert isinstance(pk, bytes) and len(pk) == exv_gpu.XMSS_PUBLIC_KEY_LEN
         assert isinstance(cache, bytes) and len(cache) > 0
-        print(f"Completed xmss_keygen(log_lifetime={log_lifetime})", flush=True)
 
     with pytest.raises(ValueError, match="seed must be exactly 32 bytes"):
         gpu.xmss_keygen(seed[:-1], 4)
