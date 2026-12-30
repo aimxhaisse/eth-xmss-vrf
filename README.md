@@ -125,7 +125,8 @@ cargo run --release --features cli -- vrf keygen --out ./vrf-key --first 0 --las
 cargo run --release --features cli,gpu -- vrf keygen --out ./vrf-key --gpu
 # Pass `--threads <N>` to cap CPU worker threads (defaults to available parallelism):
 cargo run --release --features cli -- xmss keygen --out ./xmss-key --b 20 --threads 8
-# Pass `--progress` to print throttled progress updates and completion percentages:
+# Progress (percentage, elapsed, ETA) is auto-enabled on interactive terminals; pass `--progress`
+# to force newline-delimited updates when piped, or `--no-progress` to suppress them:
 cargo run --release --features cli -- xmss keygen --out ./xmss-key --b 20 --progress
 ```
 
